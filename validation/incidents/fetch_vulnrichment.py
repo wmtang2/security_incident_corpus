@@ -102,6 +102,10 @@ for i, cve in enumerate(cves):
             if r.status_code == 200:
                 open(path, "w").write(r.text)
                 rec = r.json()
+            elif r.status_code == 404:
+                # not in vulnrichment (most pre-2021 CVEs); cache the miss so
+                # re-runs don't re-probe thousands of permanent 404s
+                open(path, "w").write("{}")
         except Exception as e:
             print(f"  {cve}: {e}")
         time.sleep(0.1)
