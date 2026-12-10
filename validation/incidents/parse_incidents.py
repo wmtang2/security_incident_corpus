@@ -17,7 +17,8 @@
 """Parse all acquired incident sources into one exhaustive catalog.
 
 Unified schema (validation/data/incidents_all.csv):
-  source, org, date, date_precision, cve, group, cost_usd, records, tier, ref
+  source, org, date, date_precision, cve, group, cost_usd, records, tier, ref,
+  sector
 
 Tiers:
   tier1 = CVE explicitly named in the source record (hard linkage)
@@ -42,14 +43,14 @@ OUT = "data/incidents_all.csv"
 rows = []
 
 
-def add(source, org, dt, prec, cve, group, cost, records, tier, ref):
+def add(source, org, dt, prec, cve, group, cost, records, tier, ref, sector=""):
     if not org:
         return
     rows.append({
         "source": source, "org": org.strip()[:200], "date": dt,
         "date_precision": prec, "cve": cve or "", "group": group or "",
         "cost_usd": cost if cost else "", "records": records if records else "",
-        "tier": tier, "ref": (ref or "")[:300],
+        "tier": tier, "ref": (ref or "")[:300], "sector": (sector or "")[:80],
     })
 
 
@@ -289,7 +290,8 @@ try:
         if not dt:
             continue
         add("iowa_ag", r.get("org", ""), dt, "day", "", "", None, None, "tier3",
-            r.get("notice_url") or "iowaattorneygeneral.gov")
+            r.get("notice_url") or "iowaattorneygeneral.gov",
+            r.get("industry", ""))
 except Exception as e:
     print("iowa parse failed:", e)
 
@@ -330,8 +332,21 @@ def ico_quarter_date(year, qtr):
     tail = m.get((qtr or "").strip())
     return f"{year}{tail}" if year and tail else ""
 
+
+ICO_BANDS = {
+    # the ICO publishes records affected as bands; map to geometric midpoints
+    # (open-ended band -> lower bound, conservative)
+    "1 to 9": 3,
+    "10 to 99": 31,
+    "100 to 1k": 316,
+    "1k to 10k": 3162,
+    "10k to 100k": 31623,
+    "100k and above": 100000,
+}
+
 try:
     ico_ref = {}
+    ico_sector = {}
     with open("incidents/ico_incident_trends.csv", encoding="utf-8-sig",
               errors="replace") as f:
         for r in csv.DictReader(f):
@@ -340,11 +355,12 @@ try:
             if not ref or not dt:
                 continue
             try:
-                n = int(float(r["No. Data Subjects Affected"]))
-                if n <= 0:
-                    n = None
-            except (ValueError, KeyError):
-                n = None
+                n = ICO_BANDS[(r["No. Data Subjects Affected"] or "").strip()]
+            except (KeyError, TypeError):
+                n = None  # "Unknown" or unparsed band
+            sector = (r.get("Sector") or "").strip()
+            if sector:
+                ico_sector[ref] = sector
             cur = ico_ref.get(ref)
             if cur is None:
                 ico_ref[ref] = [dt, n]
@@ -354,7 +370,7 @@ try:
                     cur[1] = n
     for ref, (dt, n) in ico_ref.items():
         add("ico_dbi", f"ico:{ref}", dt, "month", "", "", None, n, "tier3",
-            "ico.org.uk")
+            "ico.org.uk", ico_sector.get(ref, ""))
 except Exception as e:
     print("ico parse failed:", e)
 

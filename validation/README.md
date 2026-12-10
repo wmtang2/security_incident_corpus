@@ -64,6 +64,28 @@ assembled from public sources for research and analysis purposes.
 | `score` | Risk score (0–100) |
 | `level` | Linguistic risk level (low/medium/high/critical) |
 
+### Source-balance policy for tier3 analyses
+
+The unified catalog mixes registries with different population bases
+(jurisdictions, reporting thresholds, anonymization) and volumes - the UK ICO
+alone is ~90k of ~97k tier3 rows, while the Iowa registry holds ~300. **Do not
+pool tier3 rows as if they sampled one population.** `incidents/source_policy.py`
+encodes the policy and `incidents/build_analysis_pools.py` applies it:
+
+| Artifact | Contents | Rule |
+|---|---|---|
+| `data/tier3_freq_pool.csv` | org-identifiable rows only | anonymized sources (e.g. `ico_dbi` pseudo-orgs) cannot support per-org rates and are excluded |
+| `data/tier3_loss_pool.csv` | records-bearing rows, equal-capped sample (2,500/source, seed 42) | no registry dominates pooled views by volume |
+| `data/tier3_loss_summary.csv` | per-source n + records quantiles | **compute loss statistics per source; the pooled sample is for plotting only** |
+| `data/source_year_counts.csv` | counts per source per year | pair with jurisdiction-appropriate denominators, never blended |
+
+Two conventions to know:
+- ICO "No. Data Subjects Affected" is published as **bands** ("1 to 9" ... "100k
+  and above"); the catalog stores geometric band midpoints (open band -> lower
+  bound 100k), so ICO records are order-of-magnitude, not exact.
+- `scored.csv` is unaffected by any of this: it contains only tier1/tier2
+  incidents + CVE controls (`build_score_set.py` ignores tier3).
+
 ### Schema: `results/scenario_table.csv`
 
 | Column | Description |
@@ -118,7 +140,7 @@ They are organized as a staged pipeline:
 | Stage | Scripts | What it does |
 |---|---|---|
 | **Fetch** | `build_sample.py`, `fetch_nvd.sh` + `fetch_one.sh`, `incidents/fetch_epss_series.py`, `incidents/fetch_sec_texts.py`, `incidents/fetch_rwl_api.py`, `incidents/fetch_vulnrichment.py`, `incidents/fetch_gpz_0day.py`, `incidents/fetch_sanstrace.py`, `incidents/fetch_ico_trends.py`, `incidents/fetch_csis.py`, `incidents/fetch_state_ag.py` | Download or build CVEs / NVD records / EPSS time-series / SEC texts / ransomware.live victims / SSVC decisions / GPZ 0-days / CNIL+French registry / ICO trends / CSIS incidents / state AG registries |
-| **Parse** | `incidents/parse_incidents.py`, `extract_features.py`, `build_features2.py` | Normalize raw sources into unified catalog / feature tables |
+| **Parse** | `incidents/parse_incidents.py`, `incidents/build_analysis_pools.py`, `extract_features.py`, `build_features2.py` | Normalize raw sources into unified catalog / feature tables; apply the source-balance policy to tier3 |
 | **Score** | `run_model.py`, `run_model2.py`, `run_model3.py`, `incidents/build_score_set.py`, `incidents/score_incidents.py` | Attach scores and labels to catalog entities |
 | **Analyze** | `analyze.py`, `analyze2.py`, `analyze3.py`, `incidents/analyze_incidents.py`, `study_a_incidents.py`, `study_a_fixed.py`, `study_c_loss_scale.py`, `incidents/scenario_calibration.py`, `incidents/ale_calibration.py` | Compute metrics, studies, and calibrations on the dataset |
 | **Plot** | `make_plots.py` … `make_plots5.py` | Generate visualizations of the dataset and results |
