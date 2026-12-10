@@ -89,7 +89,7 @@ All data is drawn from public, independently produced sources:
 | **[WA AG Breach Notifications](https://fortress.wa.gov/atg/formbuilder/DataBreachSearch)** | Washington State breach notifications (1,650+ incidents) |
 | **[Privacy Rights Clearinghouse](https://privacyrights.org/data-breaches)** | Research breach database |
 | **[VCDB](https://github.com/vz-risk/VCDB)** | VERIS Community Database — structured breach records |
-| **[ransomware.live](https://www.ransomware.live)** | Ransomware victim posts (extraction script only; data not redistributed) |
+| **[ransomware.live](https://www.ransomware.live)** | Ransomware victim posts via the official public API ([API docs](https://www.ransomware.live/apidocs)) (extraction script only; data not redistributed) |
 | **[ransomwatch](https://ransomwatch.telemetry.ltd)** | Ransomware blog mirror |
 | **SEC EDGAR** | Public company 8-K Item 1.05 cyber-event filings |
 | **Wikipedia** | Data breach and cyberattack lists |
@@ -105,7 +105,7 @@ They are organized as a staged pipeline:
 
 | Stage | Scripts | What it does |
 |---|---|---|
-| **Fetch** | `build_sample.py`, `fetch_nvd.sh` + `fetch_one.sh`, `incidents/fetch_epss_series.py`, `incidents/fetch_sec_texts.py` | Download or build CVEs / NVD records / EPSS time-series / SEC texts |
+| **Fetch** | `build_sample.py`, `fetch_nvd.sh` + `fetch_one.sh`, `incidents/fetch_epss_series.py`, `incidents/fetch_sec_texts.py`, `incidents/fetch_rwl_api.py` | Download or build CVEs / NVD records / EPSS time-series / SEC texts / ransomware.live victims |
 | **Parse** | `incidents/parse_incidents.py`, `extract_features.py`, `build_features2.py` | Normalize raw sources into unified catalog / feature tables |
 | **Score** | `run_model.py`, `run_model2.py`, `run_model3.py`, `incidents/build_score_set.py`, `incidents/score_incidents.py` | Attach scores and labels to catalog entities |
 | **Analyze** | `analyze.py`, `analyze2.py`, `analyze3.py`, `incidents/analyze_incidents.py`, `study_a_incidents.py`, `study_a_fixed.py`, `study_c_loss_scale.py`, `incidents/scenario_calibration.py`, `incidents/ale_calibration.py` | Compute metrics, studies, and calibrations on the dataset |
@@ -173,7 +173,7 @@ scripts are provided so you can download the data yourself for your own use:
 
 | Source | Terms | Notes |
 |---|---|---|
-| **ransomware.live** | All rights reserved; commercial use prohibited without permission | Data not included in this dataset; use `incidents/parse_incidents.py` to fetch |
+| **ransomware.live** | All rights reserved; commercial use prohibited without permission | Data not included in this dataset; fetched via the official public API ([API docs](https://www.ransomware.live/apidocs), base `https://api.ransomware.live/v2`, no auth, ~1 request/minute rate limit) with `incidents/fetch_rwl_api.py`; output lands in gitignored `incidents/raw/rwl_victims_*.json` |
 | **Sophos State of Ransomware 2024** | © Sophos Ltd. All rights reserved | Cited constants only ($2.73M mean recovery cost, 59% victimization rate); no bulk data |
 | **Exploit-DB** | Terms of Service apply | Data not included; use `build_features2.py` to fetch |
 
