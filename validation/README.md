@@ -135,6 +135,10 @@ This dataset can be used for:
 - **Loss modeling** — analyze breach loss distributions from registry data
 - **Vulnerability research** — study EPSS time-series, exploit publication patterns,
   and CVE exploitation timelines
+- **Exploitation-evidence joins** — enrich scored incidents per CVE with CISA
+  SSVC decisions (`data/vulnrichment_ssvc.csv`: exploitation / automatable /
+  technical impact / KEV-added date) and validate `zero_day_flag` against
+  Project Zero's in-the-wild 0-day list (`incidents/raw/gpz_0day_itw.csv`)
 
 The pre-computed results in `results/` and the analysis in `REPORT.md` are one
 example of what can be done with this data. The scripts are provided so you can

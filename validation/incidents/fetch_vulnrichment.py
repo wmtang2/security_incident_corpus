@@ -82,7 +82,7 @@ def ssvc_of(rec):
         for t in c.get("timeline") or []:
             txt = t.get("value") or ""
             if "added to CISA KEV" in txt and not kev_added:
-                kev_added = (t.get("timestamp") or "")[:10]
+                kev_added = (t.get("time") or "")[:10]
     return opts, kev_added
 
 
