@@ -25,7 +25,9 @@ Tiers:
   tier3 = no CVE linkage (catalog only; used for loss distributions)
 
 Sources: VCDB, ransomware.live, ransomwatch, SEC EDGAR 8-K Item 1.05,
-GDPR Enforcement Tracker (mirror), Wikipedia lists, HHS OCR, WA AG, PRC.
+GDPR Enforcement Tracker (mirror), Wikipedia lists, HHS OCR, WA AG, PRC,
+SansTrace observatoire (CNIL sanctions + French leaks), Iowa AG, California AG,
+CSIS significant incidents.
 """
 import csv
 import glob
@@ -246,6 +248,115 @@ try:
         add("wa_ag", r.get("name", ""), dt, "day", "", "", None, int(n), "tier3", "")
 except Exception as e:
     print("wa parse failed:", e)
+
+# ---------------- SansTrace observatoire (CC BY 4.0): CNIL sanctions (tier3,
+# real monetary losses in EUR -> USD like the GDPR tracker) + French leaks
+# (tier3, records-based, like WA/HHS)
+def us_date(s):
+    m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", (s or "").strip())
+    return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}" if m else ""
+
+try:
+    with open(f"{RAW}/sanstrace.csv", encoding="utf-8", errors="replace") as f:
+        for r in csv.DictReader(f):
+            kind = (r.get("type") or "").strip()
+            org = (r.get("organisme") or "").strip()
+            dt = (r.get("date") or "")[:10]
+            if not org or not dt:
+                continue
+            if kind == "sanction":
+                try:
+                    cost = float(r["montant_euros"]) * 1.08  # EUR -> USD approx
+                except (ValueError, KeyError):
+                    cost = None
+                add("sanstrace_cnil", org, dt, "day", "", "", cost, None, "tier3",
+                    r.get("permalien") or "")
+            elif kind == "fuite":
+                try:
+                    n = int(r["personnes"])
+                except (ValueError, KeyError):
+                    n = None
+                add("sanstrace_leak", org, dt, "day", "", "", None, n, "tier3",
+                    r.get("permalien") or "")
+except Exception as e:
+    print("sanstrace parse failed:", e)
+
+# ---------------- Iowa AG breach registry (tier3, public records)
+try:
+    d = json.load(open(f"{RAW}/iowa_ag_breaches.json"))
+    for r in d:
+        dt = (r.get("date") or "")[:10]
+        if not dt:
+            continue
+        add("iowa_ag", r.get("org", ""), dt, "day", "", "", None, None, "tier3",
+            r.get("notice_url") or "iowaattorneygeneral.gov")
+except Exception as e:
+    print("iowa parse failed:", e)
+
+# ---------------- California AG breach registry (tier3, public records)
+try:
+    d = json.load(open(f"{RAW}/ca_ag_breaches.json"))
+    for r in d:
+        dt = us_date(r.get("breach_dates", "").split(",")[0]) or \
+            us_date(r.get("reported", ""))
+        if not dt:
+            continue
+        add("ca_ag", r.get("org", ""), dt, "day", "", "", None, None, "tier3",
+            "oag.ca.gov")
+except Exception as e:
+    print("ca parse failed:", e)
+
+# ---------------- CSIS significant cyber incidents (tier3, notable
+# state-linked incidents; org field carries the headline - CSIS entries are
+# descriptive titles, not structured org names)
+try:
+    d = json.load(open(f"{RAW}/csis_incidents.json"))
+    for r in d:
+        dt = (r.get("date") or "")[:10]
+        org = (r.get("text") or "").strip()[:80]
+        if not dt or not org:
+            continue
+        add("csis", org, dt, "month", "", "", None, None, "tier3", "csis.org")
+except Exception as e:
+    print("csis parse failed:", e)
+
+# ---------------- UK ICO personal-data-breach reports (tier3; anonymized
+# BI references as pseudo-orgs, quarter-precision dates, records-based losses;
+# sector/type detail stays in the raw CSV for scenario work). One report spans
+# several rows (per data type / decision), so collapse to one row per BI
+# reference with the max records count.
+def ico_quarter_date(year, qtr):
+    m = {"Qtr 1": "-03-31", "Qtr 2": "-06-30", "Qtr 3": "-09-30", "Qtr 4": "-12-31"}
+    tail = m.get((qtr or "").strip())
+    return f"{year}{tail}" if year and tail else ""
+
+try:
+    ico_ref = {}
+    with open("incidents/ico_incident_trends.csv", encoding="utf-8-sig",
+              errors="replace") as f:
+        for r in csv.DictReader(f):
+            ref = (r.get("BI Reference") or "").strip()
+            dt = ico_quarter_date(r.get("Year", ""), r.get("Quarter", ""))
+            if not ref or not dt:
+                continue
+            try:
+                n = int(float(r["No. Data Subjects Affected"]))
+                if n <= 0:
+                    n = None
+            except (ValueError, KeyError):
+                n = None
+            cur = ico_ref.get(ref)
+            if cur is None:
+                ico_ref[ref] = [dt, n]
+            else:
+                cur[0] = min(cur[0], dt)
+                if n and (cur[1] or 0) < n:
+                    cur[1] = n
+    for ref, (dt, n) in ico_ref.items():
+        add("ico_dbi", f"ico:{ref}", dt, "month", "", "", None, n, "tier3",
+            "ico.org.uk")
+except Exception as e:
+    print("ico parse failed:", e)
 
 # ---------------- dedupe (org-month-source-family) and write
 def norm(org):

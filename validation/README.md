@@ -9,7 +9,11 @@ assembled from public sources for research and analysis purposes.
 - ~8,300 date-matched controls (non-exploited CVEs) for comparison
 - 9,700+ breach loss records from US healthcare, Washington State, and
   Privacy Rights Clearinghouse
+- Breach registries from Iowa and California AGs, CNIL sanctions + French
+  leaks (SansTrace), and CSIS notable state-linked incidents
 - EPSS daily time-series (2021–2026) for thousands of CVEs
+- CISA SSVC exploitation decisions (Vulnrichment) and GPZ in-the-wild
+  0-day records for `zero_day` validation
 - Ransomware group → CVE mapping grounded in CISA advisories
 - Pre-computed analysis results, metrics, and visualizations
 
@@ -26,6 +30,7 @@ assembled from public sources for research and analysis purposes.
 | `incidents/sec_costs.json` | ~17 KB | Quantified cost mentions from SEC 8-K Item 1.05 filings |
 | `incidents/group_cve_map.json` | ~5 KB | Ransomware group → exploited CVEs (CISA-sourced) |
 | `incidents/nvd_needed.txt` | ~118 KB | CVEs needing NVD records for the incident study |
+| `incidents/ico_incident_trends.csv` | ~38 MB | UK ICO personal-data-breach reports, incident-level but anonymized (BI refs, quarter precision, records affected; OGL v3) |
 | `results/scenario_table.csv` | ~3 KB | Per-sector per-scenario risk data |
 | `results/losses.npz` | ~78 KB | Loss arrays (HHS/WA/PRC) for plotting |
 | `results/study_*.json` | 1–12 KB each | Pre-computed analysis results |
@@ -94,6 +99,13 @@ All data is drawn from public, independently produced sources:
 | **SEC EDGAR** | Public company 8-K Item 1.05 cyber-event filings |
 | **Wikipedia** | Data breach and cyberattack lists |
 | **[GDPR Enforcement Tracker](https://www.enforcementtracker.com)** | Regulatory fines |
+| **[SansTrace Observatoire](https://sanstrace.fr/observatoire/)** | French data leaks + CNIL sanctions, per-incident (CC BY 4.0) |
+| **[Iowa AG Breach Notifications](https://www.iowaattorneygeneral.gov/for-consumers/security-breach-notifications)** | Iowa breach registry (public records; extraction script only) |
+| **[California AG Breach List](https://oag.ca.gov/privacy/databreach/list)** | California breach notices (public records; extraction script only) |
+| **[CSIS Significant Cyber Incidents](https://www.csis.org/programs/strategic-technologies-program/significant-cyber-incidents)** | Notable state-linked incidents since 2006 (extraction script only; data not redistributed) |
+| **[CISA Vulnrichment](https://github.com/cisagov/vulnrichment)** | SSVC decision points (Exploitation/Automatable/Technical Impact) per enriched CVE |
+| **[GPZ 0-day "In the Wild"](https://projectzero.google/0day.html)** | Curated in-the-wild 0-day list for `zero_day` validation (extraction script only) |
+| **[UK ICO incident trends](https://ico.org.uk/action-weve-taken/complaints-and-concerns-data-sets/data-security-incident-trends/)** | ~77k anonymized personal-data-breach reports (sector, type, records affected, quarter; committed CSV, OGL v3) |
 | **Sophos State of Ransomware 2024** | Ransomware victimization rates (cited constants only; no bulk data) |
 ---
 
@@ -105,7 +117,7 @@ They are organized as a staged pipeline:
 
 | Stage | Scripts | What it does |
 |---|---|---|
-| **Fetch** | `build_sample.py`, `fetch_nvd.sh` + `fetch_one.sh`, `incidents/fetch_epss_series.py`, `incidents/fetch_sec_texts.py`, `incidents/fetch_rwl_api.py` | Download or build CVEs / NVD records / EPSS time-series / SEC texts / ransomware.live victims |
+| **Fetch** | `build_sample.py`, `fetch_nvd.sh` + `fetch_one.sh`, `incidents/fetch_epss_series.py`, `incidents/fetch_sec_texts.py`, `incidents/fetch_rwl_api.py`, `incidents/fetch_vulnrichment.py`, `incidents/fetch_gpz_0day.py`, `incidents/fetch_sanstrace.py`, `incidents/fetch_ico_trends.py`, `incidents/fetch_csis.py`, `incidents/fetch_state_ag.py` | Download or build CVEs / NVD records / EPSS time-series / SEC texts / ransomware.live victims / SSVC decisions / GPZ 0-days / CNIL+French registry / ICO trends / CSIS incidents / state AG registries |
 | **Parse** | `incidents/parse_incidents.py`, `extract_features.py`, `build_features2.py` | Normalize raw sources into unified catalog / feature tables |
 | **Score** | `run_model.py`, `run_model2.py`, `run_model3.py`, `incidents/build_score_set.py`, `incidents/score_incidents.py` | Attach scores and labels to catalog entities |
 | **Analyze** | `analyze.py`, `analyze2.py`, `analyze3.py`, `incidents/analyze_incidents.py`, `study_a_incidents.py`, `study_a_fixed.py`, `study_c_loss_scale.py`, `incidents/scenario_calibration.py`, `incidents/ale_calibration.py` | Compute metrics, studies, and calibrations on the dataset |
@@ -131,6 +143,7 @@ reproduce, extend, or adapt the dataset to your own purposes.
 ### Dependencies
 
 Python 3.11+, `scikit-fuzzy`, `scipy`, `numpy`, `matplotlib`, `requests`.
+Optional: `pdfplumber` (CSIS PDF fallback in `incidents/fetch_csis.py`).
 
 ### Reproducibility
 
@@ -147,6 +160,7 @@ of each source when using or redistributing this dataset.**
 | Source | License | Attribution |
 |---|---|---|
 | **CISA KEV** | US Government work — public domain (17 U.S.C. § 105) | No attribution required |
+| **CISA Vulnrichment** | US Government work — public domain | No attribution required |
 | **HHS OCR Breach Portal** | US Government work — public domain | No attribution required |
 | **SEC EDGAR** | US Government work — public domain | No attribution required |
 | **NVD (via FKIE-CAD mirror)** | NVD Terms of Use — public service | "This product uses the NVD API but is not endorsed or certified by the NVD" |
@@ -158,6 +172,13 @@ of each source when using or redistributing this dataset.**
 | **VCDB (VERIS)** | **CC BY-SA 4.0** | Attribute to Verizon Risk Team; share-alike required |
 | **Wikipedia** | **CC BY-SA 4.0** | Attribute to Wikipedia contributors; share-alike required |
 | **ransomwatch** | **Unlicense** | No attribution required |
+
+### Open Licenses (Attribution Only)
+
+| Source | License | Attribution |
+|---|---|---|
+| **SansTrace Observatoire** | **CC BY 4.0** | Attribute to SansTrace (sanstrace.fr); rows also credit Have I Been Pwned / CNIL per their `attribution` column |
+| **UK ICO incident trends** | **Open Government Licence v3** | "Contains public sector information licensed under the Open Government Licence v3.0"; committed CSV is anonymized ICO data retained under this notice |
 
 ### Non-Commercial Licenses
 
@@ -176,6 +197,9 @@ scripts are provided so you can download the data yourself for your own use:
 | **ransomware.live** | All rights reserved; commercial use prohibited without permission | Data not included in this dataset; fetched via the official public API ([API docs](https://www.ransomware.live/apidocs), base `https://api.ransomware.live/v2`, no auth, ~1 request/minute rate limit) with `incidents/fetch_rwl_api.py`; output lands in gitignored `incidents/raw/rwl_victims_*.json` |
 | **Sophos State of Ransomware 2024** | © Sophos Ltd. All rights reserved | Cited constants only ($2.73M mean recovery cost, 59% victimization rate); no bulk data |
 | **Exploit-DB** | Terms of Service apply | Data not included; use `build_features2.py` to fetch |
+| **CSIS Significant Cyber Incidents** | © CSIS; all rights reserved | Data not included; live page is Cloudflare-protected for plain clients, so `incidents/fetch_csis.py` falls back to the CSIS-published PDF snapshot (needs `pdfplumber`); output in gitignored `incidents/raw/csis_incidents.json` |
+| **GPZ 0-day "In the Wild"** | © Project Zero / Google; no explicit license on the sheet | Data not included; use `incidents/fetch_gpz_0day.py` (CSV export of the public sheet); output in gitignored `incidents/raw/gpz_0day_itw.csv` |
+| **Iowa / California AG registries** | State public records; no explicit reuse license | Fetched as public records with `incidents/fetch_state_ag.py` (Iowa yearly listing cards; California paginated list, ~110 pages); output in gitignored `incidents/raw/{iowa_ag,ca_ag}_breaches.json`. Texas AG registry excluded (Salesforce portal, no machine-readable export); Maine AG portal offline since June 2026 |
 
 ### This Project
 

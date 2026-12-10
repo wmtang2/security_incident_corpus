@@ -7,3 +7,4 @@ fst_risk_data.broken_snapshot.db
 __pycache__/
 incidents/raw/
 incidents/epss_cache/
+incidents/vulnrichment_cache/
