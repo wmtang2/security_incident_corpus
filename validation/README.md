@@ -9,8 +9,10 @@ assembled from public sources for research and analysis purposes.
 - ~8,300 date-matched controls (non-exploited CVEs) for comparison
 - 9,700+ breach loss records from US healthcare, Washington State, and
   Privacy Rights Clearinghouse
-- Breach registries from Iowa and California AGs, CNIL sanctions + French
-  leaks (SansTrace), and CSIS notable state-linked incidents
+- Breach registries from Iowa and California AGs, CNIL sanctions and
+  Have I Been Pwned-sourced leaks (SansTrace), and CSIS notable incidents
+- 89.6k anonymized UK ICO personal-data-breach reports with sector and
+  incident type
 - EPSS daily time-series (2021–2026) for thousands of CVEs
 - CISA SSVC exploitation decisions (Vulnrichment) and GPZ in-the-wild
   0-day records for `zero_day` validation
@@ -30,7 +32,7 @@ assembled from public sources for research and analysis purposes.
 | `incidents/sec_costs.json` | ~17 KB | Quantified cost mentions from SEC 8-K Item 1.05 filings |
 | `incidents/group_cve_map.json` | ~5 KB | Ransomware group → exploited CVEs (CISA-sourced) |
 | `incidents/nvd_needed.txt` | ~118 KB | CVEs needing NVD records for the incident study |
-| `incidents/ico_incident_trends.csv` | ~38 MB | UK ICO personal-data-breach reports, incident-level but anonymized (BI refs, quarter precision, records affected; OGL v3) |
+| `incidents/ico_incident_trends.csv` | ~38 MB | UK ICO personal-data-breach reports: 237.7k rows = 89.6k anonymized reports (BI refs, quarter precision, sector, incident category/type, banded records affected; OGL v3) |
 | `results/scenario_table.csv` | ~3 KB | Per-sector per-scenario risk data |
 | `results/losses.npz` | ~78 KB | Loss arrays (HHS/WA/PRC) for plotting |
 | `results/study_*.json` | 1–12 KB each | Pre-computed analysis results |
@@ -68,21 +70,31 @@ assembled from public sources for research and analysis purposes.
 
 The unified catalog mixes registries with different population bases
 (jurisdictions, reporting thresholds, anonymization) and volumes - the UK ICO
-alone is ~90k of ~97k tier3 rows, while the Iowa registry holds ~300. **Do not
+alone is ~90k of ~97k tier3 rows, while the Iowa registry holds ~400. **Do not
 pool tier3 rows as if they sampled one population.** `incidents/source_policy.py`
 encodes the policy and `incidents/build_analysis_pools.py` applies it:
 
 | Artifact | Contents | Rule |
 |---|---|---|
-| `data/tier3_freq_pool.csv` | org-identifiable rows only | anonymized sources (e.g. `ico_dbi` pseudo-orgs) cannot support per-org rates and are excluded |
-| `data/tier3_loss_pool.csv` | records-bearing rows, equal-capped sample (2,500/source, seed 42) | no registry dominates pooled views by volume |
+| `data/tier3_freq_pool.csv` | org-identifiable rows only | anonymized sources (`ico_dbi` pseudo-orgs) and headline feeds (`csis`) cannot support per-org rates and are excluded |
+| `data/tier3_loss_pool.csv` | equal-count records sample (seed 42) | every records-bearing source contributes the same number of rows, `k = min(2,500, smallest source)`, so no registry dominates by volume |
 | `data/tier3_loss_summary.csv` | per-source n + records quantiles | **compute loss statistics per source; the pooled sample is for plotting only** |
 | `data/source_year_counts.csv` | counts per source per year | pair with jurisdiction-appropriate denominators, never blended |
 
-Two conventions to know:
+A source missing from `SOURCE_COVERAGE` is excluded from both pools
+(fail-closed); `build_analysis_pools.py` warns when the catalog contains one.
+
+Three conventions to know:
 - ICO "No. Data Subjects Affected" is published as **bands** ("1 to 9" ... "100k
   and above"); the catalog stores geometric band midpoints (open band -> lower
-  bound 100k), so ICO records are order-of-magnitude, not exact.
+  bound 100k), so ICO records are order-of-magnitude, not exact. About two
+  thirds of ICO reports are classed "Non Cyber" (lost devices, misdirected
+  email), consistent with the theft/loss scenarios already in the taxonomy.
+- For source `csis` the `org` column holds the incident headline, not an
+  organization name. Regulatory fines (`gdpr_fines`, `sanstrace_cnil`) and
+  CSIS entries are deduplicated by amount + reference as well as org-month,
+  because distinct records can share an anonymized label ("AVOCAT") or an
+  opening phrase; every other source keeps the org-month key.
 - `scored.csv` is unaffected by any of this: it contains only tier1/tier2
   incidents + CVE controls (`build_score_set.py` ignores tier3).
 
@@ -121,13 +133,13 @@ All data is drawn from public, independently produced sources:
 | **SEC EDGAR** | Public company 8-K Item 1.05 cyber-event filings |
 | **Wikipedia** | Data breach and cyberattack lists |
 | **[GDPR Enforcement Tracker](https://www.enforcementtracker.com)** | Regulatory fines |
-| **[SansTrace Observatoire](https://sanstrace.fr/observatoire/)** | French data leaks + CNIL sanctions, per-incident (CC BY 4.0) |
-| **[Iowa AG Breach Notifications](https://www.iowaattorneygeneral.gov/for-consumers/security-breach-notifications)** | Iowa breach registry (public records; extraction script only) |
+| **[SansTrace Observatoire](https://sanstrace.fr/observatoire/)** | Record-level CNIL sanctions (390, with fine amounts) + 473 data leaks tracked by this French observatoire, all Have I Been Pwned-sourced and mostly non-French companies (CC BY 4.0) |
+| **[Iowa AG Breach Notifications](https://www.iowaattorneygeneral.gov/for-consumers/security-breach-notifications)** | Iowa breach registry, 2020 and 2023 on (public records; extraction script only) |
 | **[California AG Breach List](https://oag.ca.gov/privacy/databreach/list)** | California breach notices (public records; extraction script only) |
-| **[CSIS Significant Cyber Incidents](https://www.csis.org/programs/strategic-technologies-program/significant-cyber-incidents)** | Notable state-linked incidents since 2006 (extraction script only; data not redistributed) |
+| **[CSIS Significant Cyber Incidents](https://www.csis.org/programs/strategic-technologies-program/significant-cyber-incidents)** | Notable state-linked and large-loss incidents since 2006, 1,264 through October 2026 (extraction script only; data not redistributed) |
 | **[CISA Vulnrichment](https://github.com/cisagov/vulnrichment)** | SSVC decision points (Exploitation/Automatable/Technical Impact) per enriched CVE |
-| **[GPZ 0-day "In the Wild"](https://projectzero.google/0day.html)** | Curated in-the-wild 0-day list for `zero_day` validation (extraction script only) |
-| **[UK ICO incident trends](https://ico.org.uk/action-weve-taken/complaints-and-concerns-data-sets/data-security-incident-trends/)** | ~77k anonymized personal-data-breach reports (sector, type, records affected, quarter; committed CSV, OGL v3) |
+| **[GPZ 0-day "In the Wild"](https://projectzero.google/0day.html)** | 413 curated in-the-wild 0-day exploits, 2014 on; presence of a CVE is the 0-day signal (extraction script only) |
+| **[UK ICO incident trends](https://ico.org.uk/action-weve-taken/complaints-and-concerns-data-sets/data-security-incident-trends/)** | 89.6k anonymized personal-data-breach reports (sector, incident category/type, banded records affected, quarter; committed CSV, OGL v3) |
 | **Sophos State of Ransomware 2024** | Ransomware victimization rates (cited constants only; no bulk data) |
 ---
 
@@ -158,9 +170,10 @@ This dataset can be used for:
 - **Vulnerability research** — study EPSS time-series, exploit publication patterns,
   and CVE exploitation timelines
 - **Exploitation-evidence joins** — enrich scored incidents per CVE with CISA
-  SSVC decisions (`data/vulnrichment_ssvc.csv`: exploitation / automatable /
-  technical impact / KEV-added date) and validate `zero_day_flag` against
-  Project Zero's in-the-wild 0-day list (`incidents/raw/gpz_0day_itw.csv`)
+  SSVC decisions (`data/vulnrichment_ssvc.csv`: exploitation `none|poc|active` /
+  automatable / technical impact / KEV-added date / SSVC update date) and treat
+  a CVE's presence on Project Zero's in-the-wild 0-day list
+  (`incidents/raw/gpz_0day_itw.csv`) as the 0-day signal
 
 The pre-computed results in `results/` and the analysis in `REPORT.md` are one
 example of what can be done with this data. The scripts are provided so you can
@@ -220,12 +233,12 @@ scripts are provided so you can download the data yourself for your own use:
 
 | Source | Terms | Notes |
 |---|---|---|
-| **ransomware.live** | All rights reserved; commercial use prohibited without permission | Data not included in this dataset; fetched via the official public API ([API docs](https://www.ransomware.live/apidocs), base `https://api.ransomware.live/v2`, no auth, ~1 request/minute rate limit) with `incidents/fetch_rwl_api.py`; output lands in gitignored `incidents/raw/rwl_victims_*.json` |
+| **ransomware.live** | All rights reserved; commercial use prohibited without permission | Data not included in this dataset; fetched via the official public API ([API docs](https://www.ransomware.live/apidocs), base `https://api.ransomware.live/v2`, no auth, 1 request/minute rate limit, HTTP 429 beyond it) with `incidents/fetch_rwl_api.py`; monthly files land in gitignored `incidents/raw/rwl_victims_<YYYY>-<MM>.json`, bucketed by attack date, which is the incident date used |
 | **Sophos State of Ransomware 2024** | © Sophos Ltd. All rights reserved | Cited constants only ($2.73M mean recovery cost, 59% victimization rate); no bulk data |
 | **Exploit-DB** | Terms of Service apply | Data not included; use `build_features2.py` to fetch |
-| **CSIS Significant Cyber Incidents** | © CSIS; all rights reserved | Data not included; live page is Cloudflare-protected for plain clients, so `incidents/fetch_csis.py` falls back to the CSIS-published PDF snapshot (needs `pdfplumber`); output in gitignored `incidents/raw/csis_incidents.json` |
-| **GPZ 0-day "In the Wild"** | © Project Zero / Google; no explicit license on the sheet | Data not included; use `incidents/fetch_gpz_0day.py` (CSV export of the public sheet); output in gitignored `incidents/raw/gpz_0day_itw.csv` |
-| **Iowa / California AG registries** | State public records; no explicit reuse license | Fetched as public records with `incidents/fetch_state_ag.py` (Iowa yearly listing cards; California paginated list, ~110 pages); output in gitignored `incidents/raw/{iowa_ag,ca_ag}_breaches.json`. Texas AG registry excluded (Salesforce portal, no machine-readable export); Maine AG portal offline since June 2026 |
+| **CSIS Significant Cyber Incidents** | © CSIS; all rights reserved | Data not included; `incidents/fetch_csis.py` reads the PDF list CSIS publishes (needs `pdfplumber`; known snapshots are listed in the script and the newest entry date is reported, since a new PDF only appears every year or two - pass `--pdf-url` for a newer one). The live page is behind a Cloudflare challenge that rejects scripts; save it from a browser and pass `--html FILE` to merge entries newer than the PDF. Output in gitignored `incidents/raw/csis_incidents.json` |
+| **GPZ 0-day "In the Wild"** | © Project Zero / Google; no explicit license on the sheet | Data not included; use `incidents/fetch_gpz_0day.py` (CSV export of the public sheet's "All" tab - the per-year tabs are subsets of it); output in gitignored `incidents/raw/gpz_0day_itw.csv` |
+| **Iowa / California AG registries** | State public records; no explicit reuse license | Fetched as public records with `incidents/fetch_state_ag.py` (Iowa yearly listing pages, every `<article>`; California paginated list, ~110 pages); output in gitignored `incidents/raw/{iowa_ag,ca_ag}_breaches.json`. Texas AG registry excluded (Salesforce portal, no machine-readable export); Maine AG portal offline since June 2026 |
 
 ### This Project
 

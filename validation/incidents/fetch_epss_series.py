@@ -30,9 +30,10 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 os.makedirs("incidents/epss_cache", exist_ok=True)
 
 cves = set()
-for r in csv.DictReader(open("data/incidents_all.csv")):
-    if r["cve"]:
-        cves.update(r["cve"].split(";"))
+with open("data/incidents_all.csv", encoding="utf-8") as f:
+    for r in csv.DictReader(f):
+        if r["cve"]:
+            cves.update(r["cve"].split(";"))
 gm = json.load(open("incidents/group_cve_map.json"))
 for k, v in gm.items():
     if not k.startswith("_"):

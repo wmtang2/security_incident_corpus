@@ -61,7 +61,8 @@ def epss_at(cve, day):
     return s[max(prior)] if prior else None
 
 
-rows = list(csv.DictReader(open("data/incidents_all.csv")))
+with open("data/incidents_all.csv", encoding="utf-8") as f:
+    rows = list(csv.DictReader(f))
 scored = []
 inc_id = 0
 

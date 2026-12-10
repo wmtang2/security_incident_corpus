@@ -16,26 +16,27 @@
 #!/usr/bin/env python3
 """Source-balance policy for tier3 (registry) analyses.
 
-The unified catalog mixes registries with wildly different population bases
-(jurisdictions, reporting thresholds, anonymization rules) and volumes: the
-UK ICO contributes ~90k anonymized quarterly reports while the Iowa AG
-registry holds ~300 records. Pooling tier3 rows as if they sampled one
-population biases any loss-magnitude or frequency statistic toward whichever
-registry is largest.
+The unified catalog mixes registries with different population bases
+(jurisdictions, reporting thresholds, anonymization) and volumes: the UK ICO
+contributes ~90k anonymized quarterly reports while the Iowa AG registry holds
+a few hundred records. Pooling tier3 rows as if they sampled one population
+biases any loss-magnitude or frequency statistic toward whichever registry is
+largest.
 
-Policy (enforced by the pool builders below, not by opinion at analysis time):
+Policy (enforced by the pool builders below):
   1. Frequency analyses use only ORG-IDENTIFIABLE sources. Anonymized
      pseudo-org rows (ico_dbi) cannot support per-org or per-sector rates and
      are excluded; they are counted per jurisdiction-year instead.
   2. Loss-magnitude analyses use only RECORDS-BEARING sources and compute
-     PER-SOURCE quantiles first. A pooled view is provided only as an
-     equal-capped sample (default 2,500 rows per source, seed 42) so no
-     registry dominates by volume.
+     PER-SOURCE quantiles first. The pooled sample holds the same number of
+     rows from every source (k = min(cap, smallest source)), so no registry
+     dominates by volume.
   3. Per-source-per-year counts are emitted alongside, so frequencies are
      computed against jurisdiction-appropriate denominators, never blended.
 
 Sources not listed in SOURCE_COVERAGE are treated as ineligible for both
-pools (fail-closed) - extend the table when adding a registry.
+pools (fail-closed) - extend the table when adding a registry. Every source
+that parse_incidents.py can emit as tier3 is listed.
 """
 import random
 from collections import defaultdict
@@ -45,16 +46,23 @@ SEED = 42  # matches repo convention
 
 SOURCE_COVERAGE = {
     # source: (jurisdiction, org_identifiable, records_bearing, date_precision)
-    "ico_dbi":        ("UK", False, True, "month"),
-    "hhs_ocr":        ("US-healthcare", True, True, "day"),
-    "wa_ag":          ("US-WA", True, True, "day"),
-    "ca_ag":          ("US-CA", True, False, "day"),
-    "iowa_ag":        ("US-IA", True, False, "day"),
-    "sanstrace_leak": ("FR/intl", True, True, "day"),
+    "ico_dbi": ("UK", False, True, "month"),  # anonymized BI references
+    "hhs_ocr": ("US-healthcare", True, True, "day"),
+    "wa_ag": ("US-WA", True, True, "day"),
+    "ca_ag": ("US-CA", True, False, "day"),
+    "iowa_ag": ("US-IA", True, False, "day"),
+    # leaks tracked by a French observatory, sourced from Have I Been Pwned
+    # and mostly non-French companies; `records` = accounts in the breach
+    "sanstrace_leak": ("global", True, True, "day"),
     "sanstrace_cnil": ("FR", True, False, "day"),
-    "csis":           ("global", True, False, "month"),
-    "gdpr_fines":     ("EU", True, False, "day"),
+    # `org` holds a descriptive headline, not an organization name
+    "csis": ("global", False, False, "month"),
+    "gdpr_fines": ("EU", True, False, "day"),
     "sec_8k_item105": ("US", True, False, "day"),
+    "wiki_data_breaches": ("global", True, True, "year"),
+    # the wiki parser fills `records` from bare number cells, which for the
+    # cyberattack list have no verified meaning
+    "wiki_cyberattacks": ("global", True, False, "year"),
 }
 
 
@@ -71,12 +79,14 @@ def freq_pool(rows):
 
 
 def loss_pool(rows, cap=DEFAULT_LOSS_CAP, seed=SEED):
-    """Equal-capped records-bearing sample plus per-source groups.
+    """Equal-count records sample plus the full per-source groups.
 
-    Returns (pooled_sample, per_source): pooled_sample is a list of
-    (source, records) pairs capped at `cap` rows per source; per_source maps
-    source -> ALL records (floats). Compute quantiles per_source; use
-    pooled_sample only for volume-balanced plotting/regression.
+    Returns (pooled_sample, per_source). pooled_sample is a list of
+    (source, records) pairs in which every records-bearing source contributes
+    the same number of rows k = min(cap, smallest source), drawn without
+    replacement (seed fixed). per_source maps source -> ALL its records
+    (floats). Compute quantiles per_source; use pooled_sample only for
+    volume-balanced plotting/regression.
     """
     rng = random.Random(seed)
     by_source = defaultdict(list)
@@ -89,12 +99,13 @@ def loss_pool(rows, cap=DEFAULT_LOSS_CAP, seed=SEED):
             continue
         if n > 0:
             by_source[r["source"]].append(n)
+    if not by_source:
+        return [], {}
+    k = min(cap, min(len(vals) for vals in by_source.values()))
     pooled = []
-    for src, vals in by_source.items():
-        if len(vals) > cap:
-            pooled.extend((src, v) for v in rng.sample(vals, cap))
-        else:
-            pooled.extend((src, v) for v in vals)
+    for src in sorted(by_source):
+        vals = by_source[src]
+        pooled.extend((src, v) for v in (rng.sample(vals, k) if len(vals) > k else vals))
     return pooled, dict(by_source)
 
 

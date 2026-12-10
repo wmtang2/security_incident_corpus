@@ -14,21 +14,29 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #
 #!/usr/bin/env python3
-"""Fetch the Observatoire SansTrace daily export of French data leaks and
-CNIL sanctions.
+"""Fetch the Observatoire SansTrace daily export of data leaks and CNIL
+sanctions.
 
 Source: https://sanstrace.fr/observatoire/ (CC BY 4.0; rows carry their own
-licence/attribution columns; largely compiled from Have I Been Pwned (CC BY)
-and CNIL sanction decisions). Per-incident rows:
-  type=fuite    French data leak: date, organisme, personnes (records affected)
-  type=sanction CNIL sanction: date, organisme, montant_euros (fine in EUR)
+licence/attribution columns). Per-record rows:
+  type=fuite    a data leak tracked by this French observatory. Every leak
+                row is sourced from Have I Been Pwned (itself CC BY 4.0) and
+                most concern non-French companies; `personnes` is the number
+                of accounts in the breach, not a count of French subjects.
+  type=sanction a CNIL sanction: date, organisme, montant_euros (fine in EUR;
+                empty for about a quarter of rows, which carry no monetary
+                amount). `organisme` can be a generic anonymized label such
+                as "AVOCAT", shared by otherwise unrelated sanctioned
+                entities.
 
 CNIL's own data.gouv.fr exports are aggregate pivots only (cross-check
-anchors, not incident-level), so this observatoire is the per-incident feed.
+anchors, not record-level), so this observatoire is the record-level feed.
 
 Output (data not redistributed): incidents/raw/sanstrace.csv.
 """
+import csv
 import os
+from collections import Counter
 
 import requests
 
@@ -39,11 +47,12 @@ os.makedirs("incidents/raw", exist_ok=True)
 
 r = requests.get(URL, timeout=60)
 r.raise_for_status()
-open(OUT, "w", encoding="utf-8", newline="").write(r.text)
+with open(OUT, "w", encoding="utf-8", newline="") as f:
+    f.write(r.text)
 
-lines = r.text.splitlines()
-kinds = {}
-for line in lines[1:]:
-    kind = line.split(",")[1] if "," in line else "?"
-    kinds[kind] = kinds.get(kind, 0) + 1
-print(f"done: {len(lines)-1} rows {kinds} -> {OUT}")
+with open(OUT, encoding="utf-8", newline="") as f:
+    rows = list(csv.DictReader(f))
+kinds = Counter(r["type"] for r in rows)
+no_amount = sum(1 for r in rows if r["type"] == "sanction" and not r["montant_euros"].strip())
+print(f"done: {len(rows)} rows {dict(kinds)} ({no_amount} sanctions without a "
+      f"monetary amount) -> {OUT}")

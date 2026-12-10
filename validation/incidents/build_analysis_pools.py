@@ -21,17 +21,17 @@ registry (the UK ICO alone is ~90k of ~97k rows here). This script applies
 incidents/source_policy.py so downstream work starts balanced:
 
   data/tier3_freq_pool.csv    org-identifiable rows only (per-org/sector rates)
-  data/tier3_loss_pool.csv    equal-capped records sample (cap --cap, seed 42)
+  data/tier3_loss_pool.csv    equal-count records sample: every source
+                              contributes k = min(--cap, smallest source) rows
   data/tier3_loss_summary.csv per-source n + records quantiles (use these)
   data/source_year_counts.csv tier3 counts per source per year (use with
                               jurisdiction denominators, never blended)
 """
 import argparse
 import csv
-import json
 import os
 import sys
-from collections import defaultdict
+from collections import Counter
 
 import numpy as np
 
@@ -48,7 +48,8 @@ ap.add_argument("--cap", type=int, default=DEFAULT_LOSS_CAP,
 ap.add_argument("--seed", type=int, default=SEED)
 args = ap.parse_args()
 
-rows = [r for r in csv.DictReader(open(CATALOG)) if r["tier"] == "tier3"]
+with open(CATALOG, encoding="utf-8") as f:
+    rows = [r for r in csv.DictReader(f) if r["tier"] == "tier3"]
 print(f"catalog tier3 rows: {len(rows)}")
 print("raw by source:")
 for src, n in sorted(
@@ -58,10 +59,14 @@ for src, n in sorted(
     meta = SOURCE_COVERAGE.get(src)
     tag = f"{meta[0]}, org={meta[1]}, records={meta[2]}" if meta else "NOT IN POLICY"
     print(f"  {src:16} {n:7,}  ({tag})")
+unlisted = sorted({r["source"] for r in rows} - set(SOURCE_COVERAGE))
+if unlisted:
+    print(f"WARNING: sources missing from SOURCE_COVERAGE are excluded from "
+          f"the pools: {unlisted}")
 
 # ---- frequency pool (org-identifiable only)
 fp = freq_pool(rows)
-with open(f"{OUT_DIR}/tier3_freq_pool.csv", "w", newline="") as f:
+with open(f"{OUT_DIR}/tier3_freq_pool.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=["source", "org", "date", "sector"])
     w.writeheader()
     for r in fp:
@@ -69,15 +74,16 @@ with open(f"{OUT_DIR}/tier3_freq_pool.csv", "w", newline="") as f:
                     "date": r["date"], "sector": r.get("sector", "")})
 print(f"freq pool: {len(fp)} rows -> {OUT_DIR}/tier3_freq_pool.csv")
 
-# ---- loss pool (equal-capped sample) + per-source quantiles
+# ---- loss pool (equal-count sample) + per-source quantiles
 pooled, per_source = loss_pool(rows, cap=args.cap, seed=args.seed)
-with open(f"{OUT_DIR}/tier3_loss_pool.csv", "w", newline="") as f:
+with open(f"{OUT_DIR}/tier3_loss_pool.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=["source", "records"])
     w.writeheader()
     for src, rec in pooled:
         w.writerow({"source": src, "records": rec})
-print(f"loss pool: {len(pooled)} rows (cap {args.cap}/source) "
-      f"-> {OUT_DIR}/tier3_loss_pool.csv")
+per_source_n = Counter(src for src, _ in pooled)
+print(f"loss pool: {len(pooled)} rows, equal count per source "
+      f"({dict(per_source_n)}) -> {OUT_DIR}/tier3_loss_pool.csv")
 
 summary = {}
 for src, vals in per_source.items():
@@ -88,9 +94,9 @@ for src, vals in per_source.items():
         "p25": float(np.percentile(a, 25)),
         "p75": float(np.percentile(a, 75)),
         "p90": float(np.percentile(a, 90)),
-        "sampled_into_pool": min(a.size, args.cap),
+        "sampled_into_pool": per_source_n.get(src, 0),
     }
-with open(f"{OUT_DIR}/tier3_loss_summary.csv", "w", newline="") as f:
+with open(f"{OUT_DIR}/tier3_loss_summary.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=["source", "n", "median_records", "p25",
                                       "p75", "p90", "sampled_into_pool"])
     w.writeheader()
@@ -104,7 +110,7 @@ for src, s in summary.items():
 # ---- per-source-year counts (jurisdiction denominators are external:
 # see SOURCE_COVERAGE + README)
 counts = source_year_counts(rows)
-with open(f"{OUT_DIR}/source_year_counts.csv", "w", newline="") as f:
+with open(f"{OUT_DIR}/source_year_counts.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=["source", "year", "n"])
     w.writeheader()
     for src, years in counts.items():

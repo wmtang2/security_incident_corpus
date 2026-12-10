@@ -20,6 +20,10 @@ Unified schema (validation/data/incidents_all.csv):
   source, org, date, date_precision, cve, group, cost_usd, records, tier, ref,
   sector
 
+`org` is the affected organization's name for every source except "csis",
+whose entries are descriptive headlines with no structured organization; there
+`org` holds the headline and must not be used as an organization key.
+
 Tiers:
   tier1 = CVE explicitly named in the source record (hard linkage)
   tier2 = ransomware incident attributed to a group with documented exploited CVEs
@@ -32,6 +36,7 @@ CSIS significant incidents.
 """
 import csv
 import glob
+import hashlib
 import json
 import re
 from datetime import date
@@ -251,8 +256,9 @@ except Exception as e:
     print("wa parse failed:", e)
 
 # ---------------- SansTrace observatoire (CC BY 4.0): CNIL sanctions (tier3,
-# real monetary losses in EUR -> USD like the GDPR tracker) + French leaks
-# (tier3, records-based, like WA/HHS)
+# real monetary losses in EUR -> USD like the GDPR tracker) + leaks it tracks
+# (tier3, records-based, like WA/HHS; records = accounts in the breach per
+# Have I Been Pwned, mostly non-French companies)
 def us_date(s):
     m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})", (s or "").strip())
     return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}" if m else ""
@@ -284,7 +290,8 @@ except Exception as e:
 
 # ---------------- Iowa AG breach registry (tier3, public records)
 try:
-    d = json.load(open(f"{RAW}/iowa_ag_breaches.json"))
+    with open(f"{RAW}/iowa_ag_breaches.json", encoding="utf-8") as f:
+        d = json.load(f)
     for r in d:
         dt = (r.get("date") or "")[:10]
         if not dt:
@@ -297,28 +304,33 @@ except Exception as e:
 
 # ---------------- California AG breach registry (tier3, public records)
 try:
-    d = json.load(open(f"{RAW}/ca_ag_breaches.json"))
+    with open(f"{RAW}/ca_ag_breaches.json", encoding="utf-8") as f:
+        d = json.load(f)
     for r in d:
         dt = us_date(r.get("breach_dates", "").split(",")[0]) or \
             us_date(r.get("reported", ""))
         if not dt:
             continue
         add("ca_ag", r.get("org", ""), dt, "day", "", "", None, None, "tier3",
-            "oag.ca.gov")
+            r.get("notice_url") or "oag.ca.gov")
 except Exception as e:
     print("ca parse failed:", e)
 
 # ---------------- CSIS significant cyber incidents (tier3, notable
-# state-linked incidents; org field carries the headline - CSIS entries are
-# descriptive titles, not structured org names)
+# state-linked incidents). CSIS entries are descriptive headlines, not
+# structured org names: `org` carries the headline and `ref` a content hash
+# that identifies the entry, so two incidents opening with the same words in
+# the same month are not merged.
 try:
-    d = json.load(open(f"{RAW}/csis_incidents.json"))
+    with open(f"{RAW}/csis_incidents.json", encoding="utf-8") as f:
+        d = json.load(f)
     for r in d:
         dt = (r.get("date") or "")[:10]
-        org = (r.get("text") or "").strip()[:80]
-        if not dt or not org:
+        text = (r.get("text") or "").strip()
+        if not dt or not text:
             continue
-        add("csis", org, dt, "month", "", "", None, None, "tier3", "csis.org")
+        add("csis", text, dt, "month", "", "", None, None, "tier3",
+            "csis:" + hashlib.sha1(f"{dt[:7]}|{text}".encode("utf-8")).hexdigest()[:12])
 except Exception as e:
     print("csis parse failed:", e)
 
@@ -379,9 +391,25 @@ def norm(org):
     return re.sub(r"[^a-z0-9]", "", org.lower())[:40]
 
 
+# Sources whose rows are individual records rather than reports of one
+# incident: regulatory fines (one row per sanction) and the CSIS headline
+# feed. Two such rows can share an org label and a month and still be
+# distinct records - CNIL anonymizes entities as "AVOCAT" or "MEDECIN", and
+# separate CSIS incidents open with the same words - so their identity also
+# includes the amount and the reference. For every other source the org-month
+# key stands: repeated rows there are the same incident reported again.
+RECORD_SOURCES = {"gdpr_fines", "sanstrace_cnil", "csis"}
+
+
+def dedupe_key(r):
+    family = "tier2" if r["tier"] == "tier2" else r["source"]
+    identity = (r["cost_usd"], r["ref"]) if r["source"] in RECORD_SOURCES else ""
+    return (norm(r["org"]), r["date"][:7], family, identity)
+
+
 seen = {}
 for r in rows:
-    key = (norm(r["org"]), r["date"][:7], "tier2" if r["tier"] == "tier2" else r["source"])
+    key = dedupe_key(r)
     if key not in seen:
         seen[key] = r
     else:
@@ -393,7 +421,7 @@ for r in rows:
             seen[key] = new
 
 final = sorted(seen.values(), key=lambda r: r["date"])
-with open(OUT, "w", newline="") as f:
+with open(OUT, "w", newline="", encoding="utf-8") as f:
     w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
     w.writeheader()
     w.writerows(final)
